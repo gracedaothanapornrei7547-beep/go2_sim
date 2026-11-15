@@ -95,6 +95,19 @@ def build_single_obs(features: dict[str, np.ndarray], layout: list[tuple[str, in
     return np.concatenate([features[name] for name, _ in layout], axis=0).astype(np.float32, copy=False)
 
 
+def quat_to_yaw(q: np.ndarray) -> float:
+    w, x, y, z = q[0], q[1], q[2], q[3]
+    return float(np.arctan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z)))
+
+
+def wrap_to_pi(angle: float) -> float:
+    while angle > np.pi:
+        angle -= 2.0 * np.pi
+    while angle < -np.pi:
+        angle += 2.0 * np.pi
+    return angle
+
+
 def parse_args():
     parser = argparse.ArgumentParser(description="Run CTS Go2 policy deployment in MuJoCo.")
     parser.add_argument(
@@ -178,6 +191,8 @@ def main(args=None) -> None:
     display_current_command(cmd)
 
     model = mujoco.MjModel.from_xml_path(str(cfg.xml_path))
+    for i in range(6, model.nv):
+        model.dof_damping[i] = 0.0
     data = mujoco.MjData(model)
     model.opt.timestep = cfg.dt
     set_initial_state(data, cfg.base_init_pos, cfg.base_init_quat, cfg.default_angles)
@@ -196,6 +211,9 @@ def main(args=None) -> None:
     delay_rng = np.random.default_rng(cfg.delay_seed)
     render_substeps = max(1, int((1.0 / cfg.render_fps) / cfg.dt))
     mujoco_render_utils = MujocoRenderUtils()
+
+    current_cmd = np.zeros(3, dtype=np.float32)
+    target_heading = quat_to_yaw(data.qpos[3:7])
 
     with mujoco.viewer.launch_passive(model, data) as viewer:
         setup_tracking_camera(viewer)
@@ -221,7 +239,24 @@ def main(args=None) -> None:
 
             counter += 1
             if counter % cfg.decimation == 0:
-                features = build_features(data, action, cmd, cfg)
+                dt_ctrl = cfg.dt * cfg.decimation
+                diff_vx = cmd[0] - current_cmd[0]
+                current_cmd[0] += np.clip(diff_vx, -2.0 * dt_ctrl, 2.0 * dt_ctrl)
+                diff_vy = cmd[1] - current_cmd[1]
+                current_cmd[1] += np.clip(diff_vy, -1.5 * dt_ctrl, 1.5 * dt_ctrl)
+                diff_wz = cmd[2] - current_cmd[2]
+                current_cmd[2] += np.clip(diff_wz, -3.0 * dt_ctrl, 3.0 * dt_ctrl)
+
+                current_yaw = quat_to_yaw(data.qpos[3:7])
+                if abs(cmd[2]) < 1e-4:
+                    heading_error = wrap_to_pi(target_heading - current_yaw)
+                    active_wz = float(np.clip(2.0 * heading_error, -1.0, 1.0))
+                else:
+                    target_heading = current_yaw
+                    active_wz = current_cmd[2]
+
+                effective_cmd = np.array([current_cmd[0], current_cmd[1], active_wz], dtype=np.float32)
+                features = build_features(data, action, effective_cmd, cfg)
                 single_obs = build_single_obs(features, layout)
                 action_tensor = policy(torch.from_numpy(single_obs).unsqueeze(0))
                 action = action_tensor.detach().cpu().numpy().squeeze()[cfg.idx_model2mj]

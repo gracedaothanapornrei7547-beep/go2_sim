@@ -32,6 +32,7 @@ from utils import (
     set_initial_state,
     setup_tracking_camera,
     MujocoRenderUtils,
+    ROOT_DIR,
 )
 
 
@@ -114,6 +115,30 @@ def parse_args():
         default=None,
         help="Optional override path to MuJoCo scene XML",
     )
+    parser.add_argument(
+        "--duration",
+        type=float,
+        default=None,
+        help="Optional simulation duration in seconds (set <=0 to run until window is closed)",
+    )
+    parser.add_argument(
+        "--vx",
+        type=float,
+        default=None,
+        help="Optional forward velocity command vx (m/s)",
+    )
+    parser.add_argument(
+        "--vy",
+        type=float,
+        default=None,
+        help="Optional lateral velocity command vy (m/s)",
+    )
+    parser.add_argument(
+        "--wz",
+        type=float,
+        default=None,
+        help="Optional yaw velocity command wz (rad/s)",
+    )
     return parser.parse_args()
 
 
@@ -123,9 +148,17 @@ def main(args=None) -> None:
         args = parse_args()
     cfg = load_config(args.config)
     if args.policy is not None:
-        cfg.policy_path = Path(args.policy)
+        p = Path(args.policy)
+        if not p.is_file() and (ROOT_DIR / p).is_file():
+            p = ROOT_DIR / p
+        cfg.policy_path = p
     if args.xml is not None:
-        cfg.xml_path = Path(args.xml)
+        x = Path(args.xml)
+        if not x.is_file() and (ROOT_DIR / x).is_file():
+            x = ROOT_DIR / x
+        cfg.xml_path = x
+    if args.duration is not None:
+        cfg.duration = float(args.duration)
     layout = [
         ("ang_vel", 3),
         ("gravity", 3),
@@ -136,6 +169,12 @@ def main(args=None) -> None:
     ]
     joystick = init_joystick()
     cmd = cfg.cmd_init.copy()
+    if args.vx is not None:
+        cmd[0] = float(args.vx)
+    if args.vy is not None:
+        cmd[1] = float(args.vy)
+    if args.wz is not None:
+        cmd[2] = float(args.wz)
     display_current_command(cmd)
 
     model = mujoco.MjModel.from_xml_path(str(cfg.xml_path))
@@ -163,7 +202,7 @@ def main(args=None) -> None:
         start_time = time.time()
         counter = 0
 
-        while viewer.is_running() and time.time() - start_time < cfg.duration:
+        while viewer.is_running() and (cfg.duration <= 0 or time.time() - start_time < cfg.duration):
             step_start = time.time()
             if joystick and counter % cfg.decimation == 0:
                 cmd = read_joystick_command(joystick, cfg.max_cmd)

@@ -7,7 +7,7 @@
 | 分支名 | 原仓库（分支） | 说明 |
 | --- | --- | --- |
 | `main` | — | 索引分支（当前分支，仅包含本说明文档） |
-| `himloco` | `Himloco_go2` (`main`) | 含 Git LFS 资源 |
+| `himloco` | `Himloco_go2` (`main`) | Himloco Go2 仿真 |
 | `dreamwaq` | `DreamWaQ_go2` (`main`) | DreamWaQ Go2 仿真 |
 | `mgdp` | `MGDP_go2` (`main`) | MGDP Go2 仿真 |
 | `mos-cts` | `MOS-CTS_go2` (`main`) | MOS-CTS Go2 仿真（主分支） |
@@ -50,15 +50,4 @@ git checkout <other-branch>
 
 ## Git LFS 说明
 
-`himloco` 分支包含通过 Git LFS 管理的资源文件。使用前请先确认已安装并启用 Git LFS：
-
-```bash
-git lfs install
-git clone -b himloco --single-branch git@github.com:gracedaothanapornrei7547-beep/go2_sim.git
-```
-
-如果克隆时未自动拉取 LFS 对象，可在仓库目录内执行：
-
-```bash
-git lfs pull
-```
+当前各分支 `HEAD` 中的文件均以普通 Git 对象存储，克隆任意分支时无需额外执行 `git lfs pull`。
